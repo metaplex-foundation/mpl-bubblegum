@@ -14,7 +14,7 @@ permissions: {}
 jobs:
   changes:
     name: Detect changes
-    uses: metaplex-foundation/actions/.github/workflows/detect-changes.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/detect-changes.yml@6366751a998eff830d3307991254b4209655249e # v2.2.5
     permissions:
       contents: read
       pull-requests: read
@@ -23,7 +23,7 @@ jobs:
     name: Programs
     if: needs.changes.outputs.any == 'true'
     needs: changes
-    uses: metaplex-foundation/actions/.github/workflows/build-programs.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/build-programs.yml@6366751a998eff830d3307991254b4209655249e # v2.2.5
     permissions:
       contents: read
 
@@ -31,7 +31,7 @@ jobs:
     name: Programs
     if: needs.changes.outputs.programs == 'true'
     needs: changes
-    uses: metaplex-foundation/actions/.github/workflows/test-programs.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/test-programs.yml@6366751a998eff830d3307991254b4209655249e # v2.2.5
     permissions:
       contents: read
     with:
@@ -42,7 +42,7 @@ jobs:
     name: Generate clients
     if: needs.changes.outputs.any == 'true'
     needs: changes
-    uses: metaplex-foundation/actions/.github/workflows/generate-clients.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/generate-clients.yml@6366751a998eff830d3307991254b4209655249e # v2.2.5
     permissions:
       contents: read
 
@@ -50,7 +50,7 @@ jobs:
     name: JS Client
     if: needs.changes.outputs.js_client == 'true'
     needs: [changes, build_programs]
-    uses: metaplex-foundation/actions/.github/workflows/test-js-client.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/test-js-client.yml@6366751a998eff830d3307991254b4209655249e # v2.2.5
     permissions:
       contents: read
     secrets:
@@ -60,7 +60,7 @@ jobs:
     name: Rust Client
     if: needs.changes.outputs.rust_client == 'true'
     needs: [changes, build_programs]
-    uses: metaplex-foundation/actions/.github/workflows/test-rust-client.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/test-rust-client.yml@6366751a998eff830d3307991254b4209655249e # v2.2.5
     permissions:
       contents: read
     with:
