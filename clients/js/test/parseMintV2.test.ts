@@ -15,6 +15,7 @@ import {
 } from '@metaplex-foundation/umi';
 import test from 'ava';
 import { fetchMerkleTree } from '@metaplex-foundation/spl-account-compression';
+import { setComputeUnitLimit } from '@metaplex-foundation/mpl-toolbox';
 import {
   MetadataArgsV2Args,
   findLeafAssetIdPda,
@@ -22,7 +23,6 @@ import {
   parseLeafFromMintV2Transaction,
 } from '../src';
 import { createTreeV2, createUmi } from './_setup';
-import { setComputeUnitLimit } from '@metaplex-foundation/mpl-toolbox';
 
 test('it can parse the leaf from mintV2 instructions', async (t) => {
   // Given an empty Bubblegum tree.
@@ -208,6 +208,51 @@ test('it can parse the leaf from mintV2 called via mpl-core execute (CPI)', asyn
   const leaf = await parseLeafFromMintV2Transaction(umi, signature);
   const assetId = findLeafAssetIdPda(umi, { merkleTree, leafIndex: 0 });
 
+  t.is(leafOwner, leaf.owner);
+  t.is(Number(leaf.nonce), 0);
+  t.is(leaf.id, assetId[0]);
+});
+
+test('it does not mistake the CPI mintV2 instruction data for the leaf', async (t) => {
+  // Given an empty Bubblegum tree and a Core asset to use with execute.
+  const umi = await createUmi();
+  const merkleTree = await createTreeV2(umi);
+  const leafOwner = generateSigner(umi).publicKey;
+  const asset = generateSigner(umi);
+  await create(umi, {
+    asset,
+    name: 'Test Asset',
+    uri: 'https://example.com/asset.json',
+  }).sendAndConfirm(umi);
+
+  // And metadata whose serialized mintV2 arguments also happen to deserialize as a
+  // LeafSchema: a 1-character name (u32 length 1 == LeafSchema::V2 tag) and enough
+  // bytes to fill a V2 leaf.
+  const metadata: MetadataArgsV2Args = {
+    name: 'A',
+    uri: `https://example.com/${'x'.repeat(100)}`,
+    sellerFeeBasisPoints: 500,
+    collection: none(),
+    creators: [
+      { address: generateSigner(umi).publicKey, verified: false, share: 100 },
+      { address: generateSigner(umi).publicKey, verified: false, share: 0 },
+      { address: generateSigner(umi).publicKey, verified: false, share: 0 },
+    ],
+  };
+
+  // When we mint via mpl-core execute (CPI into Bubblegum).
+  const assetSignerPda = findAssetSignerPda(umi, { asset: asset.publicKey });
+  const { signature } = await execute(umi, {
+    asset,
+    instructions: mintV2(umi, { leafOwner, merkleTree, metadata }),
+    signers: [createNoopSigner(publicKey(assetSignerPda))],
+  }).sendAndConfirm(umi);
+
+  // Then the parsed leaf is the one logged by Bubblegum, not the instruction data.
+  const leaf = await parseLeafFromMintV2Transaction(umi, signature);
+  const assetId = findLeafAssetIdPda(umi, { merkleTree, leafIndex: 0 });
+
+  t.is(leaf.__kind, 'V2');
   t.is(leafOwner, leaf.owner);
   t.is(Number(leaf.nonce), 0);
   t.is(leaf.id, assetId[0]);
