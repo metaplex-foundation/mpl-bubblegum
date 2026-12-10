@@ -1,16 +1,13 @@
 #![cfg(feature = "test-sbf")]
-pub mod utils;
+//! Ported from `programs/bubblegum/program/tests/simple.rs`.
+pub mod program_utils;
 
-use anchor_lang::solana_program::instruction::InstructionError;
+use mpl_bubblegum::errors::MplBubblegumError;
+use solana_program_test::tokio;
+use solana_sdk::signature::{Keypair, Signer};
 
-use solana_program_test::{tokio, BanksClientError};
-use solana_sdk::{
-    signature::{Keypair, Signer},
-    transaction::TransactionError,
-};
-
-use crate::utils::Error::BanksClient;
-use utils::{
+use program_utils::{
+    assert_bubblegum_error,
     context::{BubblegumTestContext, DEFAULT_LAMPORTS_FUND_AMOUNT},
     tree::Tree,
     LeafArgs, Result,
@@ -23,11 +20,6 @@ const MAX_BUF_SIZE: usize = 64;
 // Minting too many leaves takes quite a long time (in these tests at least).
 const DEFAULT_NUM_MINTS: u64 = 10;
 
-// TODO: test signer conditions on mint_authority and other stuff that's manually checked
-// and not by anchor (what else is there?)
-
-// TODO: will add some exta checks to the tests below (i.e. read accounts and
-// assert on values therein).
 // Creates a `BubblegumTestContext`, a `Tree` with default arguments, and also mints an NFT
 // with the default `LeafArgs`.
 pub async fn context_tree_and_leaves() -> Result<(
@@ -151,9 +143,6 @@ async fn test_set_tree_delegate_passes() {
     let (context, mut tree, _) = context_tree_and_leaves().await.unwrap();
     let new_tree_delegate = Keypair::new();
 
-    // `set_tree_delegate` also validates whether the on-chain tree root always has the expected
-    // value via the inner `TxBuilder::execute` call.
-
     let initial_cfg = tree.read_tree_config().await.unwrap();
     tree.set_tree_delegate(&new_tree_delegate).await.unwrap();
     let mut cfg = tree.read_tree_config().await.unwrap();
@@ -221,18 +210,11 @@ async fn test_create_public_tree_and_mint_passes() {
     let cfg = tree.read_tree_config().await.unwrap();
     assert_eq!(cfg.num_minted, 1);
 
-    if let Err(err) = tree_private.mint_v1_non_owner(&minter, &mut args).await {
-        if let BanksClient(BanksClientError::TransactionError(e)) = *err {
-            assert_eq!(
-                e,
-                TransactionError::InstructionError(0, InstructionError::Custom(6016),)
-            );
-        } else {
-            panic!("Wrong variant");
-        }
-    } else {
-        panic!("Should have failed");
-    }
+    // 6016: tree creator or tree delegate must sign.
+    assert_bubblegum_error(
+        tree_private.mint_v1_non_owner(&minter, &mut args).await,
+        MplBubblegumError::TreeAuthorityIncorrect,
+    );
 }
 
 #[tokio::test]
@@ -256,40 +238,22 @@ async fn test_create_public_tree_with_canopy() {
 async fn test_cannot_create_tree_needing_too_many_proofs_with_too_small_canopy() {
     let context = BubblegumTestContext::new().await.unwrap();
 
-    let tree_create_result = context.create_tree_with_canopy::<19, 64>(1, true).await;
-
-    if let Err(err) = tree_create_result {
-        if let BanksClient(BanksClientError::TransactionError(e)) = *err {
-            assert_eq!(
-                e,
-                TransactionError::InstructionError(0, InstructionError::Custom(6041),)
-            );
-        } else {
-            panic!("Wrong variant");
-        }
-    } else {
-        panic!("Should have failed");
-    }
+    // 6041: canopy size should be set bigger for this tree.
+    assert_bubblegum_error(
+        context.create_tree_with_canopy::<19, 64>(1, true).await,
+        MplBubblegumError::InvalidCanopySize,
+    );
 }
 
 #[tokio::test]
 async fn test_cannot_create_tree_needing_too_many_proofs_with_no_canopy() {
     let context = BubblegumTestContext::new().await.unwrap();
 
-    let tree_create_result = context.create_tree_with_canopy::<18, 64>(0, true).await;
-
-    if let Err(err) = tree_create_result {
-        if let BanksClient(BanksClientError::TransactionError(e)) = *err {
-            assert_eq!(
-                e,
-                TransactionError::InstructionError(0, InstructionError::Custom(6041),)
-            );
-        } else {
-            panic!("Wrong variant");
-        }
-    } else {
-        panic!("Should have failed");
-    }
+    // 6041: canopy size should be set bigger for this tree.
+    assert_bubblegum_error(
+        context.create_tree_with_canopy::<18, 64>(0, true).await,
+        MplBubblegumError::InvalidCanopySize,
+    );
 }
 
 #[tokio::test]

@@ -286,7 +286,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
- "getrandom 0.3.3",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -594,7 +593,7 @@ dependencies = [
  "quinn-udp",
  "rustc-hash",
  "rustls",
- "socket2 0.5.7",
+ "socket2 0.6.5",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -3307,6 +3306,15 @@ dependencies = [
 
 [[package]]
 name = "kaigan"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4f25ded719a2354f6b1a51d0c0741c25bc7afe038617664eb37f6418439eb084"
+dependencies = [
+ "borsh 0.10.3",
+]
+
+[[package]]
+name = "kaigan"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "358444e00cb7d2efdbe986f90c05466f222e0554c38834d03d994b0705621ab0"
@@ -3717,6 +3725,7 @@ dependencies = [
  "mpl-account-compression",
  "mpl-core",
  "mpl-noop",
+ "mpl-token-metadata",
  "num-derive 0.4.2",
  "num-traits",
  "serde",
@@ -3740,7 +3749,7 @@ checksum = "0fedf15567f33e0f47f3a2605950faeb0ce01bf9febe39507138a25ad68d808e"
 dependencies = [
  "base64 0.22.1",
  "borsh 1.9.0",
- "kaigan",
+ "kaigan 0.5.0",
  "modular-bitfield 0.11.2",
  "num-derive 0.4.2",
  "num-traits",
@@ -3758,6 +3767,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "36a496d80606ba53f29984ee0c6c8305659de73a3600a466d479b0fb2bd9e119"
 dependencies = [
  "solana-program 3.0.0",
+]
+
+[[package]]
+name = "mpl-token-metadata"
+version = "5.1.2-alpha.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9824d84a8e23b634256591ce2f05b3180f7be5fcd193d939c43764c804aac5ef"
+dependencies = [
+ "borsh 1.9.0",
+ "kaigan 0.3.0",
+ "num-derive 0.3.3",
+ "num-traits",
+ "solana-program 3.0.0",
+ "solana-program-error 3.0.1",
+ "thiserror 1.0.69",
 ]
 
 [[package]]
@@ -3798,6 +3822,17 @@ name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
+
+[[package]]
+name = "num-derive"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "876a53fff98e03a936a674b29568b0e605f06b29372c2489ff4de23f1949743d"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 1.0.109",
+]
 
 [[package]]
 name = "num-derive"
@@ -9376,7 +9411,7 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0123db043acb0209f23da2d9a06a7186e5a16ed8c843d6cf7edde18edd21c4d2"
 dependencies = [
- "solana-program 3.0.0",
+ "solana-program 4.1.0",
  "thiserror 1.0.69",
 ]
 
@@ -9815,7 +9850,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.3",
+ "getrandom 0.4.4",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
