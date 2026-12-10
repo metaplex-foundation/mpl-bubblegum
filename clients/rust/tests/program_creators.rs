@@ -1,16 +1,16 @@
 #![cfg(feature = "test-sbf")]
-pub mod utils;
-use crate::utils::{Error::BanksClient, LeafArgs};
-use anchor_lang::solana_program::instruction::InstructionError;
-use bubblegum::{error::BubblegumError, state::metaplex_adapter::Creator};
-use solana_program_test::{tokio, BanksClientError};
-use solana_sdk::{signature::Keypair, signer::Signer, transaction::TransactionError};
-use utils::context::BubblegumTestContext;
+//! Ported from `programs/bubblegum/program/tests/creators.rs`.
+pub mod program_utils;
+
+use mpl_bubblegum::{errors::MplBubblegumError, types::Creator};
+use program_utils::{assert_bubblegum_error, context::BubblegumTestContext, LeafArgs};
+use solana_program_test::tokio;
+use solana_sdk::{signature::Keypair, signer::Signer};
 
 const MAX_DEPTH: usize = 14;
 const MAX_BUF_SIZE: usize = 64;
 
-// See simple.rs for basic verify/unverify creator test.
+// See program_simple.rs for basic verify/unverify creator test.
 
 #[tokio::test]
 async fn mint_with_verified_creator() {
@@ -36,21 +36,10 @@ async fn mint_with_verified_creator() {
     let mut args = LeafArgs::new(&context.payer(), metadata);
 
     // Cannot mint when delegate does not sign.
-    if let Err(err) = tree.mint_v1(&context.payer(), &mut args).await {
-        if let BanksClient(BanksClientError::TransactionError(e)) = *err {
-            assert_eq!(
-                e,
-                TransactionError::InstructionError(
-                    0,
-                    InstructionError::Custom(BubblegumError::CreatorDidNotVerify.into()),
-                )
-            );
-        } else {
-            panic!("Wrong variant");
-        }
-    } else {
-        panic!("Should have failed");
-    }
+    assert_bubblegum_error(
+        tree.mint_v1(&context.payer(), &mut args).await,
+        MplBubblegumError::CreatorDidNotVerify,
+    );
 
     // Can mint when delegate signs.
     tree.mint_v1(&new_tree_delegate, &mut args).await.unwrap();
@@ -80,8 +69,8 @@ async fn mint_to_collection_with_verified_creator() {
     let mut args = LeafArgs::new(&context.payer(), metadata);
 
     // Cannot mint when delegate does not sign.
-    if let Err(err) = tree
-        .mint_to_collection_v1(
+    assert_bubblegum_error(
+        tree.mint_to_collection_v1(
             &context.payer(),
             &mut args,
             &context.payer(),
@@ -89,22 +78,9 @@ async fn mint_to_collection_with_verified_creator() {
             context.default_collection.metadata,
             context.default_collection.edition.unwrap(),
         )
-        .await
-    {
-        if let BanksClient(BanksClientError::TransactionError(e)) = *err {
-            assert_eq!(
-                e,
-                TransactionError::InstructionError(
-                    0,
-                    InstructionError::Custom(BubblegumError::CreatorDidNotVerify.into()),
-                )
-            );
-        } else {
-            panic!("Wrong variant");
-        }
-    } else {
-        panic!("Should have failed");
-    }
+        .await,
+        MplBubblegumError::CreatorDidNotVerify,
+    );
 
     // Can mint when delegate signs.
     tree.mint_to_collection_v1(
