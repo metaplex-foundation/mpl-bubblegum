@@ -12,6 +12,7 @@ import {
   PublicKey,
   Signer,
   TransactionBuilder,
+  publicKey,
   transactionBuilder,
 } from '@metaplex-foundation/umi';
 import {
@@ -36,11 +37,17 @@ export type CloseTreeV2InstructionAccounts = {
   authority?: Signer;
   merkleTree: PublicKey | Pda;
   /**
-   * Recipient for reclaimed lamports (tree + config PDA). Must be the creator
-   * or the delegate.
+   * Recipient for reclaimed lamports (tree + config PDA rent). Must be the
+   * creator or the delegate.
    */
 
   recipient: PublicKey | Pda;
+  /**
+   * Hardcoded protocol recipient for any uncollected fees held by the tree
+   * config PDA.
+   */
+
+  feeRecipient?: PublicKey | Pda;
   compressionProgram?: PublicKey | Pda;
   logWrapper?: PublicKey | Pda;
   systemProgram?: PublicKey | Pda;
@@ -80,27 +87,48 @@ export function closeTreeV2(
   );
 
   // Accounts.
-  const resolvedAccounts: ResolvedAccountsWithIndices = {
-    treeConfig: { index: 0, isWritable: true, value: input.treeConfig ?? null },
-    authority: { index: 1, isWritable: false, value: input.authority ?? null },
-    merkleTree: { index: 2, isWritable: true, value: input.merkleTree ?? null },
-    recipient: { index: 3, isWritable: true, value: input.recipient ?? null },
-    compressionProgram: {
+  const resolvedAccounts = {
+    treeConfig: {
+      index: 0,
+      isWritable: true as boolean,
+      value: input.treeConfig ?? null,
+    },
+    authority: {
+      index: 1,
+      isWritable: false as boolean,
+      value: input.authority ?? null,
+    },
+    merkleTree: {
+      index: 2,
+      isWritable: true as boolean,
+      value: input.merkleTree ?? null,
+    },
+    recipient: {
+      index: 3,
+      isWritable: true as boolean,
+      value: input.recipient ?? null,
+    },
+    feeRecipient: {
       index: 4,
-      isWritable: false,
+      isWritable: true as boolean,
+      value: input.feeRecipient ?? null,
+    },
+    compressionProgram: {
+      index: 5,
+      isWritable: false as boolean,
       value: input.compressionProgram ?? null,
     },
     logWrapper: {
-      index: 5,
-      isWritable: false,
+      index: 6,
+      isWritable: false as boolean,
       value: input.logWrapper ?? null,
     },
     systemProgram: {
-      index: 6,
-      isWritable: false,
+      index: 7,
+      isWritable: false as boolean,
       value: input.systemProgram ?? null,
     },
-  };
+  } satisfies ResolvedAccountsWithIndices;
 
   // Default values.
   if (!resolvedAccounts.treeConfig.value) {
@@ -110,6 +138,11 @@ export function closeTreeV2(
   }
   if (!resolvedAccounts.authority.value) {
     resolvedAccounts.authority.value = context.identity;
+  }
+  if (!resolvedAccounts.feeRecipient.value) {
+    resolvedAccounts.feeRecipient.value = publicKey(
+      '2dgJVPC5fjLTBTmMvKDRig9JJUGK2Fgwr3EHShFxckhv'
+    );
   }
   if (!resolvedAccounts.compressionProgram.value) {
     resolvedAccounts.compressionProgram.value = context.programs.getPublicKey(

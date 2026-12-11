@@ -272,7 +272,9 @@
     {
       "name": "closeTreeV2",
       "docs": [
-        "Closes an empty tree and its config PDA to reclaim rent."
+        "Closes an empty tree and its config PDA. Rent is reclaimed to the",
+        "recipient and any uncollected fees are swept to the protocol fee",
+        "recipient."
       ],
       "accounts": [
         {
@@ -298,8 +300,17 @@
           "isMut": true,
           "isSigner": false,
           "docs": [
-            "Recipient for reclaimed lamports (tree + config PDA). Must be the creator",
-            "or the delegate."
+            "Recipient for reclaimed lamports (tree + config PDA rent). Must be the",
+            "creator or the delegate."
+          ]
+        },
+        {
+          "name": "feeRecipient",
+          "isMut": true,
+          "isSigner": false,
+          "docs": [
+            "Hardcoded protocol recipient for any uncollected fees held by the tree",
+            "config PDA."
           ]
         },
         {
@@ -4423,6 +4434,21 @@
       "code": 6056,
       "name": "AssetIsNotFrozen",
       "msg": "Asset is not frozen"
+    },
+    {
+      "code": 6057,
+      "name": "CollectionMustHaveRoyaltiesPlugin",
+      "msg": "Core collections must have the Royalties plugin to inherit seller fee basis points"
+    },
+    {
+      "code": 6058,
+      "name": "InheritedSellerFeeCannotHaveLeafCreators",
+      "msg": "Inherited seller fee basis points cannot be used with leaf-level creators"
+    },
+    {
+      "code": 6059,
+      "name": "CannotRemoveFromCollectionWithInheritedSellerFee",
+      "msg": "Cannot remove from collection while seller fee basis points are inherited"
     }
   ],
   "metadata": {

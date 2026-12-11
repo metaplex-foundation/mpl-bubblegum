@@ -1,0 +1,40 @@
+name: Verify Program
+
+on:
+  workflow_dispatch:
+    inputs:
+      git_ref:
+        description: Release tag, commit hash, or branch that was deployed
+        required: true
+        type: string
+      program:
+        description: Program
+        required: true
+        default: bubblegum
+        type: choice
+        options: [bubblegum]
+      cluster:
+        description: Cluster environment
+        required: true
+        default: mainnet-beta
+        type: choice
+        options: [mainnet-beta, devnet]
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Program
+    uses: metaplex-foundation/actions/.github/workflows/verify-program.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    permissions:
+      contents: read
+    secrets:
+      RPC_URL: >-
+        ${{ inputs.cluster == 'devnet' && secrets.DEVNET_RPC
+         || inputs.cluster == 'mainnet-beta' && secrets.MAINNET_RPC
+         || '' }}
+      PROGRAM_ID_KEYPAIR: ${{ secrets.BUBBLEGUM_ID }}
+    with:
+      program: ${{ inputs.program }}
+      cluster: ${{ inputs.cluster }}
+      git_ref: ${{ inputs.git_ref }}

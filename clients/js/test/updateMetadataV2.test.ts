@@ -1,4 +1,4 @@
-import { createCollection } from '@metaplex-foundation/mpl-core';
+import { createCollection, ruleSet } from '@metaplex-foundation/mpl-core';
 import {
   defaultPublicKey,
   generateSigner,
@@ -18,6 +18,11 @@ import {
   getCurrentRoot,
 } from '@metaplex-foundation/mpl-account-compression';
 import {
+  CompressionAccountType,
+  getConcurrentMerkleTreeHeaderSerializer,
+  getMerkleTreeSize,
+} from '@metaplex-foundation/spl-account-compression';
+import {
   UpdateArgsArgs,
   findLeafAssetIdPda,
   getAssetWithProof,
@@ -27,12 +32,14 @@ import {
   hashLeafV2,
   updateMetadataV2,
   hashMetadataDataV2,
-  mintV2 as baseMintV2,
   verifyCreatorV2,
   hashAssetData,
   hashCollection,
   LeafSchemaV2Flags,
+  SELLER_FEE_BASIS_POINTS_INHERIT,
 } from '../src';
+import { mintV2 as baseMintV2 } from '../src/generated/instructions/mintV2';
+import { mintV2 as mintV2WithInheritedSellerFees } from '../src/mintV2';
 import { createTreeV2, createUmi, mintV2 } from './_setup';
 
 test('tree owner can update the metadata of a minted compressed NFT using V2 instructions', async (t) => {
@@ -246,6 +253,351 @@ test('it can update metadata using the getAssetWithProof helper using V2 instruc
   t.is(assetWithProof.rpcAssetProof, rpcAssetProof);
 });
 
+test('getAssetWithProof exposes resolved metadata with DAS-aligned _raw fields', async (t) => {
+  // Given a DAS asset with leaf sentinel SFBP and collection-resolved inherited fields.
+  const assetId = publicKey('EczRmPqSEWBXtcMKVK1avV87EXH5JZrRbTVdUJdnYaKo');
+  const merkleTree = publicKey('BJjUoux3xacYcRZV31Ytsi4haJb3HgyzmweVDHutiLWU');
+  const leafOwner = publicKey('HjzLbPCVGFjXAo5HXS5fpQmXjQE6FMgDEPvFZon7rC7G');
+  const coreCollection = publicKey(
+    '7USYF5BnFo4FuE8eRoEqEvSvZSEaMG5AqPCQbLQ5BxPL'
+  );
+  const canonicalMetadata: MetadataArgsV2Args = {
+    name: 'My NFT',
+    uri: 'https://example.com/my-nft.json',
+    sellerFeeBasisPoints: SELLER_FEE_BASIS_POINTS_INHERIT,
+    collection: some(coreCollection),
+    creators: [],
+  };
+  const rpcAsset = {
+    ownership: { owner: leafOwner },
+    content: {
+      metadata: { name: 'My NFT', symbol: '' },
+      json_uri: 'https://example.com/my-nft.json',
+    },
+    royalty: {
+      basis_points: 500,
+      basis_points_raw: SELLER_FEE_BASIS_POINTS_INHERIT,
+      inherited: true,
+      primary_sale_happened: false,
+    },
+    mutable: true,
+    supply: {},
+    creators: [{ address: leafOwner, share: 100, verified: true }],
+    creators_raw: [],
+    grouping: [
+      {
+        group_key: 'collection',
+        group_value: coreCollection,
+        verified: true,
+      },
+    ],
+    compression: {
+      leaf_id: 0,
+      data_hash: publicKey(hashMetadataDataV2(canonicalMetadata)),
+      creator_hash: defaultPublicKey(),
+      collection_hash: publicKey(hashCollection(coreCollection)),
+      asset_data_hash: publicKey(hashAssetData()),
+      flags: LeafSchemaV2Flags.None,
+    },
+  } as unknown as DasApiAsset;
+  const rpcAssetProof = {
+    proof: [],
+    root: defaultPublicKey(),
+    tree_id: merkleTree,
+    node_index: 1,
+  } as unknown as GetAssetProofRpcResponse;
+  const context = {
+    rpc: {
+      getAsset: async () => rpcAsset,
+      getAssetProof: async () => rpcAssetProof,
+    },
+  } as unknown as Parameters<typeof getAssetWithProof>[0];
+
+  // When we use the getAssetWithProof helper.
+  const assetWithProof = await getAssetWithProof(context, assetId);
+
+  // Then metadata mirrors DAS main (resolved) fields for reading.
+  t.is(assetWithProof.metadata.sellerFeeBasisPoints, 500);
+  t.is(assetWithProof.metadata.creators.length, 1);
+  t.is(assetWithProof.metadata.creators[0].address, leafOwner);
+  // And DAS-aligned sibling _raw fields expose the leaf values.
+  t.is(assetWithProof.inherited, true);
+  t.is(assetWithProof.sellerFeeBasisPointsRaw, SELLER_FEE_BASIS_POINTS_INHERIT);
+  t.deepEqual(assetWithProof.creatorsRaw, []);
+  // The explicit currentMetadata is canonical for hashing and writes.
+  t.is(
+    assetWithProof.currentMetadata.sellerFeeBasisPoints,
+    SELLER_FEE_BASIS_POINTS_INHERIT
+  );
+  t.deepEqual(assetWithProof.currentMetadata.creators, []);
+  t.deepEqual(assetWithProof.currentMetadata.collection, some(coreCollection));
+  t.deepEqual(
+    assetWithProof.metadata.collection,
+    some({ key: coreCollection, verified: true })
+  );
+  t.is(assetWithProof.rpcAsset.royalty?.basis_points, 500);
+  t.is(assetWithProof.rpcAsset.creators?.length, 1);
+  t.deepEqual(assetWithProof.rpcAsset.creators_raw, []);
+});
+
+test('getAssetWithProof truncateCanopy reads header space instead of the full tree', async (t) => {
+  const assetId = publicKey('EczRmPqSEWBXtcMKVK1avV87EXH5JZrRbTVdUJdnYaKo');
+  const merkleTree = publicKey('BJjUoux3xacYcRZV31Ytsi4haJb3HgyzmweVDHutiLWU');
+  const leafOwner = publicKey('HjzLbPCVGFjXAo5HXS5fpQmXjQE6FMgDEPvFZon7rC7G');
+  const proof = Array.from({ length: 14 }, () => defaultPublicKey());
+  const headerBytes = getConcurrentMerkleTreeHeaderSerializer().serialize({
+    accountType: CompressionAccountType.ConcurrentMerkleTree,
+    header: {
+      __kind: 'V1',
+      maxBufferSize: 64,
+      maxDepth: 14,
+      authority: defaultPublicKey(),
+      creationSlot: 0,
+      padding: [0, 0, 0, 0, 0, 0],
+    },
+  });
+  const headerBase64 = Buffer.from(headerBytes).toString('base64');
+  let fetchedFullAccount = false;
+
+  const rpcAsset = {
+    ownership: { owner: leafOwner },
+    content: {
+      metadata: { name: 'My NFT', symbol: '' },
+      json_uri: 'https://example.com/my-nft.json',
+    },
+    royalty: { basis_points: 500, primary_sale_happened: false },
+    mutable: true,
+    supply: {},
+    creators: [],
+    grouping: [],
+    compression: {
+      leaf_id: 0,
+      data_hash: defaultPublicKey(),
+      creator_hash: defaultPublicKey(),
+    },
+  } as unknown as DasApiAsset;
+  const context = {
+    rpc: {
+      getAsset: async () => rpcAsset,
+      getAssetProof: async () =>
+        ({
+          proof,
+          root: defaultPublicKey(),
+          tree_id: merkleTree,
+          node_index: 1,
+        }) as GetAssetProofRpcResponse,
+      getAccount: async () => {
+        fetchedFullAccount = true;
+        throw new Error('should not fetch the full merkle tree');
+      },
+      call: async () => ({
+        value: {
+          data: [headerBase64, 'base64'],
+          space: getMerkleTreeSize(14, 64, 9),
+        },
+      }),
+    },
+  } as unknown as Parameters<typeof getAssetWithProof>[0];
+
+  const assetWithProof = await getAssetWithProof(context, assetId, {
+    truncateCanopy: true,
+  });
+  t.false(fetchedFullAccount);
+  t.is(assetWithProof.proof.length, 5);
+});
+
+test('getAssetWithProof recovers leaf _raw when DAS still returns the inherit sentinel in basis_points', async (t) => {
+  const assetId = publicKey('EczRmPqSEWBXtcMKVK1avV87EXH5JZrRbTVdUJdnYaKo');
+  const merkleTree = publicKey('BJjUoux3xacYcRZV31Ytsi4haJb3HgyzmweVDHutiLWU');
+  const leafOwner = publicKey('HjzLbPCVGFjXAo5HXS5fpQmXjQE6FMgDEPvFZon7rC7G');
+  const coreCollection = publicKey(
+    '7USYF5BnFo4FuE8eRoEqEvSvZSEaMG5AqPCQbLQ5BxPL'
+  );
+  const canonicalMetadata: MetadataArgsV2Args = {
+    name: 'My NFT',
+    uri: 'https://example.com/my-nft.json',
+    sellerFeeBasisPoints: SELLER_FEE_BASIS_POINTS_INHERIT,
+    collection: some(coreCollection),
+    creators: [],
+  };
+  const rpcAsset = {
+    ownership: { owner: leafOwner },
+    content: {
+      metadata: { name: 'My NFT', symbol: '' },
+      json_uri: 'https://example.com/my-nft.json',
+    },
+    royalty: {
+      basis_points: SELLER_FEE_BASIS_POINTS_INHERIT,
+      primary_sale_happened: false,
+    },
+    mutable: true,
+    supply: {},
+    creators: [],
+    grouping: [
+      {
+        group_key: 'collection',
+        group_value: coreCollection,
+        verified: true,
+      },
+    ],
+    compression: {
+      leaf_id: 0,
+      data_hash: publicKey(hashMetadataDataV2(canonicalMetadata)),
+      creator_hash: defaultPublicKey(),
+      collection_hash: publicKey(hashCollection(coreCollection)),
+      asset_data_hash: publicKey(hashAssetData()),
+      flags: LeafSchemaV2Flags.None,
+    },
+  } as unknown as DasApiAsset;
+  const rpcAssetProof = {
+    proof: [],
+    root: defaultPublicKey(),
+    tree_id: merkleTree,
+    node_index: 1,
+  } as unknown as GetAssetProofRpcResponse;
+  const context = {
+    rpc: {
+      getAsset: async () => rpcAsset,
+      getAssetProof: async () => rpcAssetProof,
+    },
+  } as unknown as Parameters<typeof getAssetWithProof>[0];
+
+  const assetWithProof = await getAssetWithProof(context, assetId);
+
+  t.true(assetWithProof.inherited);
+  t.is(assetWithProof.sellerFeeBasisPointsRaw, SELLER_FEE_BASIS_POINTS_INHERIT);
+  t.deepEqual(assetWithProof.creatorsRaw, []);
+  t.is(
+    assetWithProof.currentMetadata.sellerFeeBasisPoints,
+    SELLER_FEE_BASIS_POINTS_INHERIT
+  );
+  t.deepEqual(assetWithProof.currentMetadata.creators, []);
+});
+
+test('getAssetWithProof metadata can update inherited seller fee assets', async (t) => {
+  // Given an empty Bubblegum tree.
+  const umi = await createUmi();
+  const merkleTree = await createTreeV2(umi);
+  const leafOwner = generateSigner(umi).publicKey;
+
+  // And a Bubblegum V2 Core collection with royalties.
+  const coreCollection = generateSigner(umi);
+  const collectionUpdateAuthority = generateSigner(umi);
+  await createCollection(umi, {
+    collection: coreCollection,
+    updateAuthority: collectionUpdateAuthority.publicKey,
+    name: 'Test Collection',
+    uri: 'https://example.com/collection.json',
+    plugins: [
+      {
+        type: 'BubblegumV2',
+      },
+      {
+        type: 'Royalties',
+        basisPoints: 500,
+        creators: [
+          { address: collectionUpdateAuthority.publicKey, percentage: 100 },
+        ],
+        ruleSet: ruleSet('None'),
+      },
+    ],
+  }).sendAndConfirm(umi);
+
+  // And a minted NFT that defaults to inheriting seller fees from the collection.
+  const metadata = {
+    name: 'My NFT',
+    uri: 'https://example.com/my-nft.json',
+    collection: some(coreCollection.publicKey),
+    creators: [],
+  };
+  await mintV2WithInheritedSellerFees(umi, {
+    collectionAuthority: collectionUpdateAuthority,
+    leafOwner,
+    merkleTree,
+    coreCollection: coreCollection.publicKey,
+    metadata,
+  }).sendAndConfirm(umi);
+
+  const canonicalMetadata: MetadataArgsV2Args = {
+    ...metadata,
+    sellerFeeBasisPoints: SELLER_FEE_BASIS_POINTS_INHERIT,
+  };
+  let merkleTreeAccount = await fetchMerkleTree(umi, merkleTree);
+  const assetId = findLeafAssetIdPda(umi, { merkleTree, leafIndex: 0 })[0];
+  const rpcAsset = {
+    ownership: { owner: leafOwner },
+    content: {
+      metadata: { name: 'My NFT', symbol: '' },
+      json_uri: 'https://example.com/my-nft.json',
+    },
+    royalty: {
+      basis_points: 500,
+      basis_points_raw: SELLER_FEE_BASIS_POINTS_INHERIT,
+      inherited: true,
+      primary_sale_happened: false,
+    },
+    mutable: true,
+    supply: {},
+    creators: [],
+    creators_raw: [],
+    grouping: [
+      {
+        group_key: 'collection',
+        group_value: coreCollection.publicKey,
+        verified: true,
+      },
+    ],
+    compression: {
+      leaf_id: 0,
+      data_hash: publicKey(hashMetadataDataV2(canonicalMetadata)),
+      creator_hash: publicKey(hashMetadataCreators(canonicalMetadata.creators)),
+      collection_hash: publicKey(hashCollection(coreCollection.publicKey)),
+      asset_data_hash: publicKey(hashAssetData()),
+      flags: LeafSchemaV2Flags.None,
+    },
+  } as unknown as DasApiAsset;
+  const rpcAssetProof = {
+    proof: [],
+    root: publicKey(getCurrentRoot(merkleTreeAccount.tree)),
+    tree_id: merkleTree,
+    node_index: 1,
+  } as unknown as GetAssetProofRpcResponse;
+  const context = {
+    rpc: {
+      getAsset: async () => rpcAsset,
+      getAssetProof: async () => rpcAssetProof,
+    },
+  } as unknown as Parameters<typeof getAssetWithProof>[0];
+
+  // When we spread getAssetWithProof directly into the write instruction.
+  const assetWithProof = await getAssetWithProof(context, assetId);
+  t.is(assetWithProof.metadata.sellerFeeBasisPoints, 500);
+  t.is(assetWithProof.sellerFeeBasisPointsRaw, SELLER_FEE_BASIS_POINTS_INHERIT);
+
+  await updateMetadataV2(umi, {
+    ...assetWithProof,
+    authority: collectionUpdateAuthority,
+    coreCollection: coreCollection.publicKey,
+    updateArgs: {
+      name: some('New name'),
+    },
+  }).sendAndConfirm(umi);
+
+  // Then the leaf was updated using the sentinel-based metadata hash.
+  const updatedMetadata: MetadataArgsV2Args = {
+    ...canonicalMetadata,
+    name: 'New name',
+  };
+  const updatedLeaf = hashLeafV2(umi, {
+    merkleTree,
+    owner: leafOwner,
+    leafIndex: 0,
+    metadata: updatedMetadata,
+  });
+  merkleTreeAccount = await fetchMerkleTree(umi, merkleTree);
+  t.is(merkleTreeAccount.tree.rightMostPath.leaf, publicKey(updatedLeaf));
+});
+
 test('it can update metadata using collection update authority if NFT is in a collection', async (t) => {
   // Given an empty Bubblegum tree.
   const umi = await createUmi();
@@ -316,6 +668,215 @@ test('it can update metadata using collection update authority if NFT is in a co
   });
   merkleTreeAccount = await fetchMerkleTree(umi, merkleTree);
   t.is(merkleTreeAccount.tree.rightMostPath.leaf, publicKey(updatedLeaf));
+});
+
+test('it can update a collected NFT to inherit seller fee basis points', async (t) => {
+  // Given an empty Bubblegum tree.
+  const umi = await createUmi();
+  const merkleTree = await createTreeV2(umi);
+  const leafOwner = generateSigner(umi).publicKey;
+
+  // And a Collection NFT.
+  const coreCollection = generateSigner(umi);
+  const collectionUpdateAuthority = generateSigner(umi);
+  await createCollection(umi, {
+    collection: coreCollection,
+    updateAuthority: collectionUpdateAuthority.publicKey,
+    name: 'Test Collection',
+    uri: 'https://example.com/collection.json',
+    plugins: [
+      {
+        type: 'BubblegumV2',
+      },
+      {
+        type: 'Royalties',
+        basisPoints: 500,
+        creators: [
+          { address: collectionUpdateAuthority.publicKey, percentage: 100 },
+        ],
+        ruleSet: ruleSet('None'),
+      },
+    ],
+  }).sendAndConfirm(umi);
+
+  // And a minted NFT in the collection with an explicit seller fee.
+  const metadata: MetadataArgsV2Args = {
+    name: 'My NFT',
+    uri: 'https://example.com/my-nft.json',
+    sellerFeeBasisPoints: 550, // 5.5%
+    collection: some(coreCollection.publicKey),
+    creators: [],
+  };
+  await baseMintV2(umi, {
+    collectionAuthority: collectionUpdateAuthority,
+    leafOwner,
+    merkleTree,
+    coreCollection: coreCollection.publicKey,
+    metadata,
+  }).sendAndConfirm(umi);
+
+  // When the collection authority updates the NFT to inherit seller fees.
+  const updateArgs: UpdateArgsArgs = {
+    sellerFeeBasisPoints: some(SELLER_FEE_BASIS_POINTS_INHERIT),
+  };
+
+  let merkleTreeAccount = await fetchMerkleTree(umi, merkleTree);
+  await updateMetadataV2(umi, {
+    authority: collectionUpdateAuthority,
+    leafOwner,
+    merkleTree,
+    coreCollection: coreCollection.publicKey,
+    root: getCurrentRoot(merkleTreeAccount.tree),
+    nonce: 0,
+    index: 0,
+    currentMetadata: metadata,
+    proof: [],
+    updateArgs,
+  }).sendAndConfirm(umi);
+
+  // Then the leaf uses the inherited seller fee sentinel in its hash.
+  const updatedMetadata: MetadataArgsV2Args = {
+    ...metadata,
+    sellerFeeBasisPoints: SELLER_FEE_BASIS_POINTS_INHERIT,
+  };
+  const updatedLeaf = hashLeafV2(umi, {
+    merkleTree,
+    owner: leafOwner,
+    leafIndex: 0,
+    metadata: updatedMetadata,
+  });
+  merkleTreeAccount = await fetchMerkleTree(umi, merkleTree);
+  t.is(merkleTreeAccount.tree.rightMostPath.leaf, publicKey(updatedLeaf));
+});
+
+test('it can update a collected NFT from inherited seller fees back to an explicit value', async (t) => {
+  const umi = await createUmi();
+  const merkleTree = await createTreeV2(umi);
+  const leafOwner = generateSigner(umi).publicKey;
+
+  const coreCollection = generateSigner(umi);
+  const collectionUpdateAuthority = generateSigner(umi);
+  await createCollection(umi, {
+    collection: coreCollection,
+    updateAuthority: collectionUpdateAuthority.publicKey,
+    name: 'Test Collection',
+    uri: 'https://example.com/collection.json',
+    plugins: [
+      { type: 'BubblegumV2' },
+      {
+        type: 'Royalties',
+        basisPoints: 500,
+        creators: [
+          { address: collectionUpdateAuthority.publicKey, percentage: 100 },
+        ],
+        ruleSet: ruleSet('None'),
+      },
+    ],
+  }).sendAndConfirm(umi);
+
+  const metadata: MetadataArgsV2Args = {
+    name: 'My NFT',
+    uri: 'https://example.com/my-nft.json',
+    sellerFeeBasisPoints: SELLER_FEE_BASIS_POINTS_INHERIT,
+    collection: some(coreCollection.publicKey),
+    creators: [],
+  };
+  await baseMintV2(umi, {
+    collectionAuthority: collectionUpdateAuthority,
+    leafOwner,
+    merkleTree,
+    coreCollection: coreCollection.publicKey,
+    metadata,
+  }).sendAndConfirm(umi);
+
+  const updateArgs: UpdateArgsArgs = {
+    sellerFeeBasisPoints: some(550),
+  };
+
+  let merkleTreeAccount = await fetchMerkleTree(umi, merkleTree);
+  await updateMetadataV2(umi, {
+    authority: collectionUpdateAuthority,
+    leafOwner,
+    merkleTree,
+    coreCollection: coreCollection.publicKey,
+    root: getCurrentRoot(merkleTreeAccount.tree),
+    nonce: 0,
+    index: 0,
+    currentMetadata: metadata,
+    proof: [],
+    updateArgs,
+  }).sendAndConfirm(umi);
+
+  const updatedMetadata: MetadataArgsV2Args = {
+    ...metadata,
+    sellerFeeBasisPoints: 550,
+  };
+  const updatedLeaf = hashLeafV2(umi, {
+    merkleTree,
+    owner: leafOwner,
+    leafIndex: 0,
+    metadata: updatedMetadata,
+  });
+  merkleTreeAccount = await fetchMerkleTree(umi, merkleTree);
+  t.is(merkleTreeAccount.tree.rightMostPath.leaf, publicKey(updatedLeaf));
+});
+
+test('it cannot update a collected NFT to inherit seller fees from a collection without royalties', async (t) => {
+  // Given an empty Bubblegum tree.
+  const umi = await createUmi();
+  const merkleTree = await createTreeV2(umi);
+  const leafOwner = generateSigner(umi).publicKey;
+
+  // And a Collection NFT without the Royalties plugin.
+  const coreCollection = generateSigner(umi);
+  const collectionUpdateAuthority = generateSigner(umi);
+  await createCollection(umi, {
+    collection: coreCollection,
+    updateAuthority: collectionUpdateAuthority.publicKey,
+    name: 'Test Collection',
+    uri: 'https://example.com/collection.json',
+    plugins: [
+      {
+        type: 'BubblegumV2',
+      },
+    ],
+  }).sendAndConfirm(umi);
+
+  // And a minted NFT in the collection with an explicit seller fee.
+  const metadata: MetadataArgsV2Args = {
+    name: 'My NFT',
+    uri: 'https://example.com/my-nft.json',
+    sellerFeeBasisPoints: 550,
+    collection: some(coreCollection.publicKey),
+    creators: [],
+  };
+  await baseMintV2(umi, {
+    collectionAuthority: collectionUpdateAuthority,
+    leafOwner,
+    merkleTree,
+    coreCollection: coreCollection.publicKey,
+    metadata,
+  }).sendAndConfirm(umi);
+
+  // When the collection authority tries to switch the NFT to inherited seller fees.
+  const merkleTreeAccount = await fetchMerkleTree(umi, merkleTree);
+  const promise = updateMetadataV2(umi, {
+    authority: collectionUpdateAuthority,
+    leafOwner,
+    merkleTree,
+    coreCollection: coreCollection.publicKey,
+    root: getCurrentRoot(merkleTreeAccount.tree),
+    nonce: 0,
+    index: 0,
+    currentMetadata: metadata,
+    proof: [],
+    updateArgs: {
+      sellerFeeBasisPoints: some(SELLER_FEE_BASIS_POINTS_INHERIT),
+    },
+  }).sendAndConfirm(umi);
+
+  // Then the program rejects the collection because there is nothing to inherit.
+  await t.throwsAsync(promise, { name: 'CollectionMustHaveRoyaltiesPlugin' });
 });
 
 test('it can update metadata using collection update delegate when NFT is in a collection', async (t) => {
