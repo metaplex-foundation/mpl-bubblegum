@@ -10,12 +10,16 @@ import {
   defaultPublicKey,
   generateSigner,
   publicKey,
+  sol,
   some,
   none,
 } from '@metaplex-foundation/umi';
 import test from 'ava';
 import { fetchMerkleTree } from '@metaplex-foundation/spl-account-compression';
-import { setComputeUnitLimit } from '@metaplex-foundation/mpl-toolbox';
+import {
+  setComputeUnitLimit,
+  transferSol,
+} from '@metaplex-foundation/mpl-toolbox';
 import {
   MetadataArgsV2Args,
   findLeafAssetIdPda,
@@ -256,4 +260,37 @@ test('it does not mistake the CPI mintV2 instruction data for the leaf', async (
   t.is(leafOwner, leaf.owner);
   t.is(Number(leaf.nonce), 0);
   t.is(leaf.id, assetId[0]);
+});
+
+test('it does not parse a leaf from a failed mintV2 transaction', async (t) => {
+  // Given an empty Bubblegum tree.
+  const umi = await createUmi();
+  const merkleTree = await createTreeV2(umi);
+  const leafOwner = generateSigner(umi).publicKey;
+
+  // When a mintV2 lands in a transaction that fails after the mint ran.
+  const { signature, result } = await mintV2(umi, {
+    leafOwner,
+    merkleTree,
+    metadata: {
+      name: 'My NFT',
+      uri: 'https://example.com/my-nft.json',
+      sellerFeeBasisPoints: 500,
+      collection: none(),
+      creators: [],
+    },
+  })
+    .add(
+      transferSol(umi, {
+        destination: generateSigner(umi).publicKey,
+        amount: sol(1_000_000),
+      })
+    )
+    .sendAndConfirm(umi, { send: { skipPreflight: true } });
+  t.truthy(result.value.err);
+
+  // Then no leaf is parsed from it.
+  await t.throwsAsync(parseLeafFromMintV2Transaction(umi, signature), {
+    message: 'Transaction failed, no leaf was minted',
+  });
 });

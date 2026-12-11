@@ -119,7 +119,8 @@ function isMintV2(data: Uint8Array): boolean {
  *
  * The leaf is taken from the first `LeafSchemaEvent` logged through mpl-noop after a
  * Bubblegum `mintV2` invocation. If the transaction mints more than once, the first
- * minted leaf is returned.
+ * minted leaf is returned. Throws if the transaction failed, since a failed transaction
+ * can still record the leaf event even though nothing was minted.
  */
 export async function parseLeafFromMintV2Transaction(
   context: Pick<Context, 'programs' | 'eddsa' | 'rpc'>,
@@ -128,6 +129,9 @@ export async function parseLeafFromMintV2Transaction(
   const transaction = await context.rpc.getTransaction(signature);
   if (!transaction) {
     throw new Error('Could not get transaction from signature');
+  }
+  if (transaction.meta?.err) {
+    throw new Error('Transaction failed, no leaf was minted');
   }
 
   const bubblegumProgramId = context.programs.getPublicKey(
