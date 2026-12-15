@@ -56,10 +56,11 @@ jobs:
             echo "::error::a release is cut from a commit or branch, not from the release tag '$GIT_REF'"
             exit 1
           fi
+          REF_PATH="$(jq -rn --arg r "$GIT_REF" '$r | @uri | gsub("%2F"; "/")')"
           if [ -z "$GIT_REF" ]; then
             SHA="$GITHUB_SHA"
           else
-            SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GIT_REF}" --jq .sha)" \
+            SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${REF_PATH}" --jq .sha)" \
               || { echo "::error::'$GIT_REF' is not a commit, branch or tag of this repository"; exit 1; }
           fi
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
@@ -68,7 +69,7 @@ jobs:
   build_programs:
     name: Programs
     needs: check_tag
-    uses: metaplex-foundation/actions/.github/workflows/build-programs.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/build-programs.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
     permissions:
       contents: read
     with:
@@ -77,7 +78,7 @@ jobs:
   test_programs:
     name: Programs
     needs: [check_tag, build_programs]
-    uses: metaplex-foundation/actions/.github/workflows/test-programs.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/test-programs.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
     permissions:
       contents: read
     with:
@@ -88,7 +89,7 @@ jobs:
   test_js:
     name: JS client
     needs: [check_tag, build_programs]
-    uses: metaplex-foundation/actions/.github/workflows/test-js-client.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/test-js-client.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
     permissions:
       contents: read
     secrets:
@@ -99,7 +100,7 @@ jobs:
   test_rust:
     name: Rust client
     needs: [check_tag, build_programs]
-    uses: metaplex-foundation/actions/.github/workflows/test-rust-client.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/test-rust-client.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
     permissions:
       contents: read
     with:
@@ -110,7 +111,7 @@ jobs:
   create_release:
     name: Program
     needs: [check_tag, build_programs, test_js, test_rust, test_programs]
-    uses: metaplex-foundation/actions/.github/workflows/create-release.yml@e254cd631b3f153962713348579b5080ccc74cd2 # v2.1.1
+    uses: metaplex-foundation/actions/.github/workflows/create-release.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
     permissions:
       contents: write
     with:

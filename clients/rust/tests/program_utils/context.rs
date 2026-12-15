@@ -1,10 +1,10 @@
 use std::fmt::Display;
 
 use super::{
-    clone_keypair, digital_asset::DigitalAsset, program_test, tree::Tree, BanksResult, DirtyClone,
-    Error, LeafArgs, Result,
+    clone_keypair, digital_asset::DigitalAsset, program_test, tree::Tree, BanksResult, Error,
+    LeafArgs, Result,
 };
-use bubblegum::state::metaplex_adapter::{
+use mpl_bubblegum::types::{
     Collection, Creator, MetadataArgs, TokenProgramVersion, TokenStandard as MetadataTokenStandard,
 };
 use mpl_token_metadata::{
@@ -16,9 +16,9 @@ use solana_program::pubkey::Pubkey;
 use solana_program_test::{BanksClient, ProgramTestContext, ProgramTestError};
 use solana_sdk::{
     signature::{Keypair, Signer},
-    system_instruction,
     transaction::Transaction,
 };
+use solana_system_interface::instruction as system_instruction;
 
 pub struct BubblegumTestContext {
     program_context: ProgramTestContext,
@@ -28,7 +28,6 @@ pub struct BubblegumTestContext {
 
 pub const DEFAULT_LAMPORTS_FUND_AMOUNT: u64 = 1_000_000_000;
 
-#[allow(deprecated)]
 impl BubblegumTestContext {
     pub fn test_context(&self) -> &ProgramTestContext {
         &self.program_context
@@ -73,8 +72,6 @@ impl BubblegumTestContext {
             .create_and_mint_collection_parent(
                 &mut ctx.program_context,
                 TokenStandard::NonFungible,
-                None,
-                None,
                 1,
                 Some(CollectionDetails::V1 { size: 0 }),
             )
@@ -88,15 +85,9 @@ impl BubblegumTestContext {
         self.program_context.banks_client.clone()
     }
 
-    // TODO: implement this based on stuff from `mpl-testing-utils` after we can add it
-    // as a dev-dependency without conflicts/issues.
     pub async fn fund_account(&mut self, address: Pubkey, lamports: u64) -> Result<()> {
         let payer = &self.program_context.payer;
 
-        // Create a transaction to send some funds to the `new_owner` account, which is used
-        // as a payer in one of the operations below. Having the payer be an account with no
-        // funds causes the Banks server to hang. Will find a better way to implement this
-        // op.
         let tx = Transaction::new_signed_with_payer(
             &[system_instruction::transfer(
                 &payer.pubkey(),
@@ -240,19 +231,21 @@ impl BubblegumTestContext {
         Ok((tree, leaves))
     }
 
+    /// Approves `delegate` as a (legacy) collection authority of the default
+    /// collection, returning the `CollectionAuthorityRecord` address.
     pub async fn set_collection_authority_delegate(
         &mut self,
         authority: Keypair,
         delegate: Pubkey,
     ) -> BanksResult<Pubkey> {
-        let payer = self.payer().dirty_clone();
+        let payer = self.payer();
 
         let collection_asset = &self.default_collection;
 
         let (record, _) =
             CollectionAuthorityRecord::find_pda(&collection_asset.mint.pubkey(), &delegate);
 
-        let ix = ApproveCollectionAuthorityBuilder::default()
+        let ix = ApproveCollectionAuthorityBuilder::new()
             .collection_authority_record(record)
             .new_collection_authority(delegate)
             .update_authority(authority.pubkey())
@@ -271,8 +264,7 @@ impl BubblegumTestContext {
         self.program_context
             .banks_client
             .process_transaction(tx)
-            .await
-            .unwrap();
+            .await?;
 
         Ok(record)
     }
