@@ -31,14 +31,14 @@ concurrency:
 jobs:
   build_programs:
     name: Programs
-    uses: metaplex-foundation/actions/.github/workflows/build-programs.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
+    uses: metaplex-foundation/actions/.github/workflows/build-programs.yml@f391c1325ab99e9485893be064ae3c11acf2393a # v2.3.1
     permissions:
       contents: read
 
   test_rust_client:
     name: Rust client
     needs: build_programs
-    uses: metaplex-foundation/actions/.github/workflows/test-rust-client.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
+    uses: metaplex-foundation/actions/.github/workflows/test-rust-client.yml@f391c1325ab99e9485893be064ae3c11acf2393a # v2.3.1
     permissions:
       contents: read
     with:
@@ -48,7 +48,7 @@ jobs:
   publish:
     name: Rust client
     needs: test_rust_client
-    uses: metaplex-foundation/actions/.github/workflows/publish-rust-client.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
+    uses: metaplex-foundation/actions/.github/workflows/publish-rust-client.yml@f391c1325ab99e9485893be064ae3c11acf2393a # v2.3.1
     permissions:
       contents: write
       pull-requests: write
