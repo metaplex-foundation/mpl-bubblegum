@@ -69,7 +69,7 @@ jobs:
   build_programs:
     name: Programs
     needs: check_tag
-    uses: metaplex-foundation/actions/.github/workflows/build-programs.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
+    uses: metaplex-foundation/actions/.github/workflows/build-programs.yml@f391c1325ab99e9485893be064ae3c11acf2393a # v2.3.1
     permissions:
       contents: read
     with:
@@ -78,7 +78,7 @@ jobs:
   test_programs:
     name: Programs
     needs: [check_tag, build_programs]
-    uses: metaplex-foundation/actions/.github/workflows/test-programs.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
+    uses: metaplex-foundation/actions/.github/workflows/test-programs.yml@f391c1325ab99e9485893be064ae3c11acf2393a # v2.3.1
     permissions:
       contents: read
     with:
@@ -89,7 +89,7 @@ jobs:
   test_js:
     name: JS client
     needs: [check_tag, build_programs]
-    uses: metaplex-foundation/actions/.github/workflows/test-js-client.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
+    uses: metaplex-foundation/actions/.github/workflows/test-js-client.yml@f391c1325ab99e9485893be064ae3c11acf2393a # v2.3.1
     permissions:
       contents: read
     secrets:
@@ -100,7 +100,7 @@ jobs:
   test_rust:
     name: Rust client
     needs: [check_tag, build_programs]
-    uses: metaplex-foundation/actions/.github/workflows/test-rust-client.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
+    uses: metaplex-foundation/actions/.github/workflows/test-rust-client.yml@f391c1325ab99e9485893be064ae3c11acf2393a # v2.3.1
     permissions:
       contents: read
     with:
@@ -111,7 +111,7 @@ jobs:
   create_release:
     name: Program
     needs: [check_tag, build_programs, test_js, test_rust, test_programs]
-    uses: metaplex-foundation/actions/.github/workflows/create-release.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
+    uses: metaplex-foundation/actions/.github/workflows/create-release.yml@f391c1325ab99e9485893be064ae3c11acf2393a # v2.3.1
     permissions:
       contents: write
     with:

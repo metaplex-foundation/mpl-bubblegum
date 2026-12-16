@@ -25,7 +25,7 @@ permissions: {}
 jobs:
   verify:
     name: Program
-    uses: metaplex-foundation/actions/.github/workflows/verify-program.yml@be9a347c2c170c005bac57adfe9403b29d0569a1 # v2.3.0
+    uses: metaplex-foundation/actions/.github/workflows/verify-program.yml@f391c1325ab99e9485893be064ae3c11acf2393a # v2.3.1
     permissions:
       contents: read
     secrets:
